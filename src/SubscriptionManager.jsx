@@ -66,9 +66,11 @@ function TypesTab() {
 
         try {
             if (editingId) {
-                await supabase.from('subscription_types').update(data).eq('id', editingId);
+                const { error } = await supabase.from('subscription_types').update(data).eq('id', editingId);
+                if (error) throw error;
             } else {
-                await supabase.from('subscription_types').insert([data]);
+                const { error } = await supabase.from('subscription_types').insert([data]);
+                if (error) throw error;
             }
             setForm({ description: '', period: '', cost: '' });
             setEditingId(null);
@@ -80,7 +82,19 @@ function TypesTab() {
 
     const handleDelete = async (id) => {
         if (!window.confirm('Delete this type?')) return;
-        await supabase.from('subscription_types').delete().eq('id', id);
+        const { data: deleted, error } = await supabase
+            .from('subscription_types')
+            .delete()
+            .eq('id', id)
+            .select();
+        if (error) {
+            alert('Error deleting type: ' + error.message);
+            return;
+        }
+        if (!deleted || deleted.length === 0) {
+            alert('Delete failed: no rows were removed. This is likely a Row-Level Security (RLS) policy issue on subscription_types.');
+            return;
+        }
         loadTypes();
     };
 
@@ -170,6 +184,11 @@ function ActiveSubsTab({ isAdmin }) {
             supabase.from('customers').select('id, company_name').order('company_name'),
             supabase.from('subscription_types').select('*').order('description')
         ]);
+
+        // Surface errors instead of silently rendering stale data
+        if (subsRes.error) console.error('Load subscriptions failed:', subsRes.error);
+        if (custRes.error) console.error('Load customers failed:', custRes.error);
+        if (typeRes.error) console.error('Load types failed:', typeRes.error);
 
         if (subsRes.data) setSubs(subsRes.data);
         if (custRes.data) setCustomers(custRes.data);
@@ -276,16 +295,50 @@ function ActiveSubsTab({ isAdmin }) {
 
     const handleDelete = async (id, custId) => {
         if (!window.confirm('Delete this subscription?')) return;
-        try {
-            await supabase.from('subscriptions').delete().eq('id', id);
-            const { data: remainingSubs } = await supabase.from('subscriptions').select('id').eq('cust_id', custId);
-            if (!remainingSubs || remainingSubs.length === 0) {
-                await supabase.from('customers').update({ active_subscription: false }).eq('id', custId);
-            }
-            loadAll();
-        } catch (err) {
-            alert('Error deleting: ' + err.message);
+
+        // --- Step 1: delete the subscription and CHECK the error ---
+        const { data: deleted, error: deleteError } = await supabase
+            .from('subscriptions')
+            .delete()
+            .eq('id', id)
+            .select();               // .select() returns the deleted rows → lets us confirm it actually deleted
+
+        if (deleteError) {
+            alert('Error deleting subscription: ' + deleteError.message);
+            return;
         }
+
+        if (!deleted || deleted.length === 0) {
+            // No rows deleted → RLS policy is blocking the delete.
+            alert(
+                'Delete failed: no rows were removed.\n\n' +
+                'This is almost always a Row-Level Security (RLS) issue — ' +
+                'your user has SELECT/INSERT but not DELETE permission on the subscriptions table.'
+            );
+            return;
+        }
+
+        // --- Step 2: clear active_subscription flag if this was the last one ---
+        const { data: remainingSubs, error: remainingError } = await supabase
+            .from('subscriptions')
+            .select('id')
+            .eq('cust_id', custId);
+
+        if (remainingError) {
+            console.error('Could not check remaining subscriptions:', remainingError);
+        } else if (!remainingSubs || remainingSubs.length === 0) {
+            const { error: custError } = await supabase
+                .from('customers')
+                .update({ active_subscription: false })
+                .eq('id', custId);
+
+            if (custError) {
+                console.error('Could not clear active_subscription flag:', custError);
+            }
+        }
+
+        // --- Step 3: reload ---
+        await loadAll();
     };
 
     return (

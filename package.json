@@ -10,15 +10,20 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@ffmpeg/core": "^0.12.6",
+    "@ffmpeg/ffmpeg": "^0.12.15",
+    "@ffmpeg/util": "^0.12.2",
     "@stripe/react-stripe-js": "^6.3.0",
     "@stripe/stripe-js": "^9.4.0",
     "@supabase/supabase-js": "^2.105.4",
     "chess.js": "^1.4.0",
+    "puppeteer": "^25.14.0",
     "react": "^19.2.5",
     "react-chessboard": "^5.10.0",
     "react-dom": "^19.2.5",
-    "react-router-dom": "^7.18.0",
-    "recharts": "^3.9.0"
+    "react-router-dom": "^7.18.2",
+    "recharts": "^3.9.0",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
